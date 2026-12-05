@@ -1,42 +1,50 @@
 # Zero Trust Policy Evaluation
 
-**Research question.** How does device context affect authorization errors and decision time compared with role-based access control in a synthetic environment?
+This project compares role-based and device-aware access policies using Open Policy Agent (OPA), Rego, and Python.
 
-This prototype compares two default-deny policies. The baseline uses role and resource. The adaptive policy adds a managed-device requirement for restricted resources.
+**Research question.** How does requiring a managed device for restricted resources affect authorization errors and policy evaluation time?
 
-| Resource | Baseline | Adaptive |
+## Policies
+
+Both policies deny access by default.
+
+| Resource | Baseline policy | Adaptive policy |
 | --- | --- | --- |
 | Internal | Analyst or admin | Analyst or admin |
-| Restricted | Admin | Admin with a managed device |
-| Unclassified | Deny | Deny |
+| Restricted | Admin | Admin using a managed device |
+| Unclassified | Denied | Denied |
 
-## Run the experiment
+## Experimental design
 
-Requirements are Python 3.10+ and [OPA v1](https://www.openpolicyagent.org/docs#running-opa) on your PATH. Run from the repository root.
+The [12 synthetic scenarios](data/scenarios.csv) specify the expected authorization decision and its rationale. The script sends the user's role, the resource, and the reported device status to OPA. Missing fields are omitted.
 
-```sh
+Scenarios `S07` and `S08` send identical inputs to OPA but have different expected decisions. In `S07`, an authorized administrator uses a managed device during a telemetry outage. In `S08`, access should be denied because the device's managed status cannot be established. The policy receives no device status in either case, so it makes the same decision for both.
+
+## Results
+
+The experiment ran on macOS ARM64 with OPA 1.23.0 and Python 3.14.0. Ten repetitions per scenario and policy produced [240 evaluations](results/decisions.csv).
+
+| Policy | False allows | False denies | Median evaluation time | P95 evaluation time |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 3 (`S05`, `S06`, `S08`) | 0 | 17.92 µs | 23.58 µs |
+| Adaptive | 0 | 1 (`S07`) | 19.25 µs | 25.29 µs |
+
+A **false allow** grants access when the scenario calls for denial. A **false deny** blocks access when the scenario calls for approval. Decisions were consistent across repetitions. Error counts are reported per scenario, and timing statistics use all 120 evaluations per policy.
+
+In this run, the adaptive policy prevented all three false allows while denying one authorized request during the simulated telemetry outage. Its median evaluation time was 1.33 µs higher.
+
+## Reproduce the experiment
+
+Install [OPA](https://www.openpolicyagent.org/docs) 1.x and Python 3.10 or newer. Run these commands from the repository root:
+
+```bash
 opa version
 opa check --strict policies
-python3 evaluate.py --repeats 10
+python3 evaluate.py --repeats 10 --output results/local-run.csv
 ```
 
-The console reports authorization errors per scenario and median and p95 evaluation times across trials. The raw decisions and timings go to `results/decisions.csv`. For timing comparisons, record the OPA version, operating system, CPU and trial count.
+The script prints a summary and writes the individual decisions and timing measurements to `results/local-run.csv`. This keeps the published `results/decisions.csv` available for comparison.
 
-## Scenario labels
+## Limitations
 
-The expected decision in `data/scenarios.csv` represents the intended access outcome under each scenario's underlying conditions. The evaluator sends only role, resource and device status to OPA. Blank inputs are omitted.
-
-S07 and S08 send identical inputs with different reference decisions. In S07 a managed device loses telemetry. In S08 its management status cannot be established. This pair models the information loss that occurs when the decision point receives no device status. A deterministic policy cannot distinguish the two cases from the supplied inputs.
-
-## Expected decisions by inspection
-
-| Policy | False allows | False denies |
-| --- | ---: | ---: |
-| Baseline | 3 (S05, S06, S08) | 0 |
-| Adaptive | 0 | 1 (S07) |
-
-A false allow is an allow emitted for a case labeled deny. A false deny is a denial for a case labeled allow. The script counts each case once for authorization errors. Timing summaries use all trials.
-
-## Scope and limitations
-
-The scenarios are hand-designed examples, so their error counts are specific to this dataset. The timer comes from OPA's query evaluator and excludes subprocess startup and network latency. Every trial starts a fresh OPA CLI process, so the experiment characterizes isolated evaluations. The current entry point is the CLI harness. A sample API and policy enforcement point would extend the study to end-to-end authorization.
+The scenarios were designed to illustrate specific authorization outcomes. Error counts therefore describe this dataset. Each trial starts a fresh OPA CLI process, and the timing metric covers policy evaluation inside OPA. End-to-end request latency and deployed-system performance are outside the scope of this experiment.
