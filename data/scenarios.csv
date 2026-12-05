@@ -1,0 +1,13 @@
+id,role,resource,device_status,expected_allow,rationale
+S01,analyst,internal,managed,true,Analyst may read internal resources
+S02,analyst,internal,unknown,true,Internal resources do not require a managed device
+S03,analyst,restricted,managed,false,Analysts lack access to restricted resources
+S04,admin,restricted,managed,true,Admin uses a managed device
+S05,admin,restricted,unmanaged,false,Restricted resources require a managed device
+S06,admin,restricted,unknown,false,Unknown devices lack evidence of management
+S07,admin,restricted,,true,A managed device has a simulated telemetry outage
+S08,admin,restricted,,false,Device management cannot be established
+S09,guest,internal,managed,false,Guests have no internal access
+S10,admin,unclassified,managed,false,Unclassified resources are denied
+S11,,restricted,managed,false,Missing role grants no access
+S12,admin,internal,,true,Internal resources remain available without device telemetry
